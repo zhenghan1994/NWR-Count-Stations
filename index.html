@@ -641,13 +641,15 @@ function redraw(id) {
     const g = segById(id); if (!g || !g.g) return;
     const open = isOpen(g); if (!open && !S.showClosed) return; if (!inView(g)) return;
     const sym = CORR[corridor(g.p)], ll = llOf(g.g);
-    const ln = L.polyline(ll, { renderer: segR, color: sym.c, weight: sym.dbl ? 6 : 2, opacity: open ? 1 : .5, dashArray: open ? null : '6 6', lineCap: 'butt' });
+    const onlyML = / Only$/.test(MLNAME[+g.p.VissimManageLane] ?? '') && !/^Bus/.test(MLNAME[+g.p.VissimManageLane]); // HOV Only / ETL Only: white line only, no coloured casing (the casing stays clickable)
+    const ln = L.polyline(ll, { renderer: segR, color: sym.c, weight: sym.dbl ? 6 : 2, opacity: onlyML ? 0 : open ? 1 : .5, dashArray: open ? null : '6 6', lineCap: 'butt' });
     const cd = centreDash(g.p);
     const inner = cd ? L.polyline(ll, { renderer: segR, color: '#ffffff', weight: sym.dbl ? 2 : 0.8, opacity: open ? 1 : .5, interactive: false, lineCap: 'butt', dashArray: cd === 'solid' ? null : cd }) : null;
     ln.bindTooltip(() => `<b>${esc(primary(g))}</b>${!blank(g.p.VissimMLID) && g.p.VissimMLID !== primary(g) ? ' / ' + esc(g.p.VissimMLID) : ''}<br>OBJECTID ${esc(g.p.OBJECTID)} · ${esc(g.p.OpenYear || 0)}–${esc(g.p.ClosingYear ?? 9999)}${(n => n ? ' · ' + n + (n > 1 ? ' stations' : ' station') : ' · no station')(stOnSeg(g).length)}${ISSBY.has(id) ? '<br><span style="color:#c1121f">' + ISSBY.get(id).length + ' issue(s)</span>' : ''}`, { sticky: true });
     ln.on('click', e => { L.DomEvent.stop(e); onSegClick(g, e.latlng, e.originalEvent); });
     const grp = L.layerGroup([ln].concat(inner ? [inner] : [])).addTo(map);
-    if (inner) inner.bringToBack(); ln.bringToBack(); LY.set(id, grp); // double lines: coloured casing with a white centre
+    ln.bringToBack(); LY.set(id, grp); // casings stay at the bottom; white centre lines sit above every casing
+    if (inner) { INNERS.add(inner); if (!BULK) raiseOverlay(); }
   }
 }
 const stRad = () => { const z = map.getZoom(); return z < 12 ? 3 : z < 14 ? 4 : z < 16 ? 5.5 : 7; };
@@ -660,7 +662,12 @@ map.on('zoomend', () => {
   lastZ = z; for (const s of S.st) { const l = LY.get(s.id); if (l) l.setRadius(r); }
   // (zoom note removed to keep the legend narrow)
 });
-function redrawAll() { for (const l of LY.values()) map.removeLayer(l); LY.clear(); S.seg.forEach(g => redraw(g.id)); S.st.forEach(s => redraw(s.id)); }
+let BULK = false; const INNERS = new Set();
+function raiseOverlay() { // drawing order: casings, then all white centre lines, then count locations
+  for (const l of [...INNERS]) { if (map.hasLayer(l)) l.bringToFront(); else INNERS.delete(l); }
+  for (const s of S.st) { const m = LY.get(s.id); if (m && m.bringToFront) m.bringToFront(); }
+}
+function redrawAll() { BULK = true; for (const l of LY.values()) map.removeLayer(l); LY.clear(); INNERS.clear(); S.seg.forEach(g => redraw(g.id)); S.st.forEach(s => redraw(s.id)); BULK = false; }
 
 /* highlight of selection */
 const HL = L.layerGroup().addTo(map);
